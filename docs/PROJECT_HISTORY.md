@@ -1,5 +1,9 @@
 # 프로젝트 작업 연혁과 결정 기록
 
+## 2026-12-01 · S1 작은 snapshot과 명시 managed profile
+
+후보 `87b5cd8`에 기존 TS codec/Tauri writer를 유지한 opt-in macOS 작은 snapshot/import를 추가했다. 새 profile만 bootstrap하며 canonical binding·최초 business body·receipt·unknown stage를 보존한다. 실제 Rust fs/new-test-PID와 기존 TS reader closure 및 제한된 회귀를 확인했고, 코드 pin과 별도 후속 문서 커밋을 구분한다. [현재 검증과 남은 native/host gate](CURRENT_STATUS.md#2026-12-01-s1-작은-snapshot과-빈-profile-reader).
+
 ## 2026-11-19 · GPUI 대용량 프로젝트 열기
 
 - 파일 읽기·SHA-256, 레이어 PNG 디코딩, 탭 등록을 분리해 측정했다. 대용량 레이어 디코딩과 원본 해시 검사를 가속했다. [macOS 전후 측정](CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-읽기와-디코딩)

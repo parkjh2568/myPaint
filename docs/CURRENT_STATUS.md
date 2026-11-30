@@ -1,5 +1,19 @@
 # 현재 상태와 검증 범위
 
+## 2026-12-01 S1 작은 snapshot과 빈 profile reader
+
+격리 후보 소스 `87b5cd8491ee57ce8945d3ea6ac0a02881f69126`에서 기존 TS/Tauri writer와 `.rpaint` 포맷을 유지하고 opt-in `--s1-profile`을 추가했다. macOS에서만 새 S1 root를 열며 다른 native 플랫폼은 이 옵션을 부수효과 전에 거절한다. 기본 standalone startup은 같은 저장소를 쓴다. marker/source/profile/store/instance와 retained FD/lock, unknown/partial/future guard, candidate2·operation16의 bounded admission을 적용한다. 기존 browser/GPUI root를 이동하지 않는다.
+
+작은 정본을 실제 binding/hash/generation으로 캡처하고 기존 TS reader 검증을 거쳐 별도 immutable snapshot bundle을 no-replace publish한다. 최초 business body와 receipt를 유지하며 이미 publish한 parent-sync 실패는 `published_unknown`이다. 별도 빈 profile의 import intent를 target보다 먼저 sync하고 기존 native writer/reader로 확인한다. 같은 ID/body는 원래 결과만 재검증하며 다른 target/body/source/profile은 거절한다. 기존 standalone `Stage::commit`의 UX는 바꾸지 않았고 S1에서는 canonical file/parent sync도 별도로 확인한다.
+
+이번 exact 소스에서 macOS arm64의 S1 Rust8개 + 새 프로세스 reader helper1개, 기존 persistence30개, TS20개(기존 native wrapper16 + S1 4)가 통과했다. helper는 부모 목록에서 의도적으로 ignored이고 부모 검사가 `--ignored --exact`로 새 프로세스에서 실행하여 exit0을 확인했다. Node/TS reader는 실제 sender/snapshot/독립 복사/receiver 네 파일의223B와 geometry/background/active/name/visibility/RGBA digest를 대조했다. native 테스트 PID6255→6256, 별도 TS reader PID7600은 테스트 프로세스이며 실제 Tauri GUI 재실행이 아니다.
+
+포맷·TypeScript/Vite build, Tauri clippy(-D warnings)·offline native build(-j2)와 GPUI shared-include check가 통과했다. GPUI check의 기존 dead-code 경고4개는 그대로 기록했다. native debug binary27,275,392B SHA256 `30fc2619acdd303eb2938e7c35aa7c04cda16652c72d14b8c6b76905f9d17a1c`의 build source pin은 위 코드 커밋이다. 이 후속 문서 커밋이 새 binary build의 소스 pin을 바꾸지는 않는다.
+
+실제 OS EACCES13/lock/root replacement와 원문 보존을 확인했고 ENOSPC·parent-sync EIO·ACK 유실/중단은 명시적인 in-process fault injection이다. 실제 디스크 고갈/전원 장애로 확대하지 않는다. 초기 compiler/lint/캐시 쓰기 거절·report harness 오류와 수정 결과는 `reports/s1-ctx_2a0ea839c974/`에 원문 보존했다. 기존 원본과 preflight 증거를 변경하지 않았다.
+
+actual Tauri IPC/OS picker/GUI와 native app 새 PID, Windows S1, IME·browser IDB·대용량/Drive/full recovery는 not_run이다. 배경 GUI 도구는 권한이 있었지만 dialogs 미지원이고 안전한 launch API에 profile argv 전달이 없어 기본 사용자 root로 앱을 열지 않았다. hostRegistration/acceptedClose는 S2 미구현 false이며 host wire/HTTP/shell/fs/eval/proxy를 추가하지 않았다. GPUI recovery clean 표시(F01)는 기존 `.rprec` 보존과 함께 별도 gate다. 독립 리뷰와 원본 통합 승인은 남았고 Item45/Goal을 종료하지 않았다.
+
 이전 실행 기록은 날짜별로 보존합니다. [인수인계](../PROJECT_HANDOFF.md) · [개발 문서](README.md)
 
 ## 2026-11-19 macOS GPUI 대용량 문서 읽기와 디코딩

@@ -1,5 +1,9 @@
 # myPaint 인수인계
 
+2026-12-01 S1 후보 소스는 `87b5cd8491ee57ce8945d3ea6ac0a02881f69126`이다. 기존 TypeScript codec/Tauri writer를 유지하고 `--s1-profile`로 명시한 새 작은 profile에서 정본과 분리한 snapshot 및 빈 receiver import를 추가했다. 기본 standalone 경로와 GPUI/IndexedDB 저장소는 유지한다. [이번 검증과 별도 gate](docs/CURRENT_STATUS.md#2026-12-01-s1-작은-snapshot과-빈-profile-reader)
+
+S1은 macOS opt-in이며 build 시 `PAINT_S1_SOURCE_PIN`에 위 exact 소스 커밋을 지정한다. 1MiB·dimension64·2layer·총8192 pixels, metadata16KiB·business body2048B·candidate2·operation16으로 한정한다. 실제 Rust fs/새 테스트 프로세스와 TS reader closure를 확인했지만 actual Tauri IPC/GUI/picker·host 등록/accepted close는 검증 또는 구현하지 않았다. 코드 후보와 이 후속 문서 커밋을 구분하며 독립 리뷰 전 원본 merge/push를 승인한 것이 아니다.
+
 macOS에서 같은 5레이어 프로젝트의 문서 준비 중앙값을 517.0ms에서 133.2ms로 줄였다. 레이어 디코딩을 병렬화하고 Apple Silicon의 SHA-256 경로를 활성화했다. [단계별 열기 계측](docs/CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-읽기와-디코딩)
 
 macOS의 4,096×3,072, 5레이어 프로젝트에서 첫 캔버스 준비 중앙값을 96.1ms에서 11.6ms로, 선택 이동 첫 준비를 143.4ms에서 24.8ms로 줄였다. [첫 프레임과 PNG 미리보기 계측](docs/CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-첫-프레임)
