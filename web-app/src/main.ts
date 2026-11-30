@@ -17,6 +17,14 @@ import {
 import { applySelectionMask, resizeState, resizeNearestSteps, snapLineDelta } from './engine/operations';
 import { runCodec, runGeometry, readArtwork, exportBytes, type Raster } from './platform/codec';
 import { RecoveryStore } from './platform/storage';
+import {
+    PaintAdapter,
+    s1Business,
+    s1StateProof,
+    type S1Owner,
+    type S1Prepared,
+    type S1Outcome,
+} from './platform/paint-adapter';
 import { icon, toolDefinitions, type Tool } from './ui/icons';
 import { readEraserPreferences, eraserColor } from './ui/eraser';
 import { documentMenuGroups } from './ui/menu';
@@ -183,6 +191,9 @@ class Studio {
     };
     recovery = new RecoveryStore(runtimeProfile);
     private recoveryQueue = Promise.resolve();
+    private recoveryWrites = 0;
+    private paintAdapter?: PaintAdapter;
+    private s1PendingBody?: string;
     recoveryOpening = false;
     hue = 0.58;
     colorDrag = 0;
@@ -642,6 +653,15 @@ class Studio {
                     this.nativeInitialized = true;
                     this.root.inert = false;
                     startup.remove();
+                    void this.run(async () => {
+                        const status = await PaintAdapter.status();
+                        if (!status) return;
+                        this.paintAdapter = new PaintAdapter(status);
+                        const button = document.createElement('button');
+                        button.textContent = '작은 공유';
+                        button.onclick = () => this.run(() => this.s1Menu());
+                        this.root.querySelector('.topbar')!.append(button);
+                    });
                 });
                 void this.nativeReady.catch((error) => {
                     heading.textContent = '저장소를 준비하지 못했습니다';
@@ -654,6 +674,187 @@ class Studio {
         }
         setInterval(() => this.autoRecover(), 30000);
         setTimeout(() => this.run(() => this.openRecovery(true)), 500);
+    }
+    private s1Owner(): S1Owner {
+        if (!this.paintAdapter) throw Error('S1_NOT_ENABLED');
+        return {
+            identity: this.paintAdapter.initial.identity,
+            key: this.recovery.key,
+            generation: this.epoch,
+            revision: this.doc.revision,
+            savedRevision: this.doc.savedRevision,
+            known: this.nativeInitialized,
+            dirty: this.tabs.some((tab) => tab.doc.dirty),
+            pending: this.hasPending(),
+            stroke: !!this.doc.stroke || !!this.drag,
+            busy: this.busy || !!this.selectionPreparation || !!this.selectionResize,
+            recovery: this.recoveryWrites > 0 || this.tabs.some((tab) => tab.recoveryQueued),
+        };
+    }
+    private async s1Menu(): Promise<void> {
+        const adapter = this.paintAdapter;
+        if (!adapter) return;
+        const status = (await PaintAdapter.status(this.s1Owner()))!;
+        const bodies = [
+            ...new Set([...(this.s1PendingBody ? [this.s1PendingBody] : []), ...status.operationBodies]),
+        ];
+        const result = await this.dialog(
+            '작은 프로젝트 공유',
+            [
+                {
+                    key: 'action',
+                    label: '동작',
+                    options: [
+                        '상태 확인',
+                        '3×2 합성 그림 저장',
+                        '정본 열기',
+                        '공유 사본 만들기',
+                        '공유 사본 가져오기',
+                        '이전 작업 다시 확인',
+                    ],
+                    value: '상태 확인',
+                },
+                {
+                    key: 'operation',
+                    label: '이전 작업',
+                    options: bodies.map((body) => s1Business(body).operationId),
+                    value: bodies.length ? s1Business(bodies[0]).operationId : '',
+                },
+            ],
+            '계속',
+            '64×64 이내 · 최대 2레이어 · 기기 안의 별도 공유 사본입니다.',
+        );
+        if (!result) return;
+        if (result.action === '상태 확인') {
+            this.message(
+                `편집 ${status.owner?.dirty || status.owner?.pending ? '미저장' : status.owner?.known ? '확인됨' : '미확인'} · 공유 작업 ${status.operationUnknown ? '재확인 필요' : '확인됨'} · 호스트 연결은 아직 지원하지 않습니다.`,
+            );
+            return;
+        }
+        if (result.action === '3×2 합성 그림 저장') {
+            const state = createState(3, 2, [0, 0, 0, 0], runtimeProfile);
+            state.layers[0].name = '합성 원본';
+            state.layers[0].pixels.set([17, 33, 77, 0, 201, 22, 11, 128, 9, 8, 7, 255]);
+            state.layers.push({ name: '숨은 레이어', visible: false, pixels: new Uint8ClampedArray(24) });
+            await this.replaceDocument(state, '합성 그림', false);
+            await this.saveProject();
+            return;
+        }
+        if (result.action === '정본 열기') {
+            let target: { token: string; name: string } | undefined, data: ArrayBuffer | undefined;
+            await this.task('정본 읽는 중', async () => {
+                target = await window.__TAURI__!.core.invoke('paint_s1_open');
+                data = await window.__TAURI__!.core.invoke('read_selected', { token: target!.token });
+            });
+            if (!(data instanceof ArrayBuffer) || !target) throw Error('S1_BYTES_INVALID');
+            const bytes = data;
+            await this.loadFile(
+                { name: target.name, size: bytes.byteLength, arrayBuffer: async () => bytes },
+                false,
+                target.token,
+            );
+            return;
+        }
+        const retry =
+            result.action === '이전 작업 다시 확인'
+                ? bodies.find((body) => s1Business(body).operationId === result.operation)
+                : undefined;
+        if (result.action === '이전 작업 다시 확인' && !retry) throw Error('선택한 이전 작업이 없습니다.');
+        const importing = retry
+            ? s1Business(retry).action === 'import'
+            : result.action === '공유 사본 가져오기';
+        const owner = this.s1Owner(),
+            doc = this.doc,
+            epoch = this.epoch,
+            revision = doc.revision;
+        const current = () =>
+            this.doc === doc &&
+            this.epoch === epoch &&
+            doc.revision === revision &&
+            !this.hasPending() &&
+            !doc.stroke;
+        let prepared: S1Prepared | undefined,
+            body = retry;
+        try {
+            if (!importing) {
+                await this.task('공유 사본 확인 중', async (signal) => {
+                    prepared = await window.__TAURI__!.core.invoke('paint_s1_prepare', {
+                        owner,
+                        body: retry || null,
+                    });
+                    const { content } = await adapter.read(prepared!);
+                    if (signal.aborted || !current()) throw Error('편집 상태가 변경됐습니다.');
+                    body ||= adapter.body('export', prepared!, owner);
+                    this.s1PendingBody = body;
+                    const outcome = await window.__TAURI__!.core.invoke<S1Outcome>('paint_s1_publish', {
+                        owner,
+                        token: prepared!.token,
+                        body,
+                        content,
+                    });
+                    const confirmed = await adapter.outcome(outcome, body);
+                    this.message(
+                        confirmed.phase === 'accepted'
+                            ? '별도 공유 사본을 보존했습니다. 정본은 그대로입니다.'
+                            : '공유 사본은 만들어졌으나 저장 완료를 확인하지 못했습니다. 이전 작업을 다시 확인하세요.',
+                    );
+                });
+            } else {
+                let target: { token: string; name: string } | undefined, data: ArrayBuffer | undefined;
+                await this.task('공유 사본 읽는 중', async (signal) => {
+                    prepared = await window.__TAURI__!.core.invoke(
+                        retry ? 'paint_s1_resume_import' : 'paint_s1_select_import',
+                        { owner, ...(retry ? { body: retry } : {}) },
+                    );
+                    if (!prepared) return;
+                    const { content } = await adapter.read(prepared);
+                    if (signal.aborted || !current()) throw Error('편집 상태가 변경됐습니다.');
+                    body ||= adapter.body('import', prepared, owner);
+                    this.s1PendingBody = body;
+                    target = await window.__TAURI__!.core.invoke('paint_s1_import_write', {
+                        owner,
+                        token: prepared.token,
+                        body,
+                        content,
+                    });
+                    data = await window.__TAURI__!.core.invoke('read_selected', { token: target!.token });
+                });
+                if (!prepared) return;
+                if (!target || !(data instanceof ArrayBuffer)) throw Error('S1_BYTES_INVALID');
+                const bytes = data;
+                await this.loadFile(
+                    { name: target.name, size: bytes.byteLength, arrayBuffer: async () => bytes },
+                    false,
+                    target.token,
+                );
+                const loaded = this.s1Owner(),
+                    installed = this.doc,
+                    installedRevision = installed.revision;
+                await this.task('가져온 정본 재확인 중', async () => {
+                    const content = await s1StateProof(installed.state);
+                    if (
+                        this.doc !== installed ||
+                        installed.revision !== installedRevision ||
+                        this.hasPending()
+                    )
+                        throw Error('가져온 그림이 변경됐습니다.');
+                    const outcome = await window.__TAURI__!.core.invoke<S1Outcome>('paint_s1_finish_import', {
+                        owner: loaded,
+                        token: prepared!.token,
+                        body,
+                        content,
+                    });
+                    const confirmed = await adapter.outcome(outcome, body!);
+                    this.message(
+                        confirmed.phase === 'accepted'
+                            ? '공유 사본을 새 정본으로 저장하고 다시 열었습니다.'
+                            : '정본은 보존했습니다. 완료 여부는 이전 작업에서 다시 확인하세요.',
+                    );
+                });
+            }
+        } finally {
+            if (prepared) await adapter.cancel(prepared.token);
+        }
     }
     color(hex: string): Color {
         return [
@@ -4209,6 +4410,7 @@ class Studio {
         tab.recoveryQueued = true;
         this.recoveryQueue = this.recoveryQueue.then(async () => {
             tab.recoveryQueued = false;
+            this.recoveryWrites++;
             const { doc, recovery } = tab,
                 revision = doc.revision,
                 current = () => this.tabs.includes(tab) && !doc.stroke && doc.revision === revision;
@@ -4239,6 +4441,8 @@ class Studio {
                     this.message(
                         '복구 저장 실패: ' + (error instanceof Error ? error.message : String(error)),
                     );
+            } finally {
+                this.recoveryWrites--;
             }
         });
     }

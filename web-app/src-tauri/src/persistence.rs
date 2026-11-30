@@ -732,6 +732,99 @@ pub struct RecoveryMetadata {
     pub sequence: u64,
     pub name: String,
 }
+
+// An S1 capture retains the exact native binding, rather than adopting a path
+// supplied by the renderer. GPUI compiles this shared module without using S1.
+#[allow(dead_code)]
+pub(crate) struct BoundProject {
+    target: Target,
+    generation: u64,
+    key: String,
+    pub bytes: Vec<u8>,
+}
+
+#[allow(dead_code)]
+impl Persistence {
+    pub(crate) fn capture_bound(
+        &self,
+        generation: u64,
+        key: &str,
+        maximum: u64,
+    ) -> Result<BoundProject, String> {
+        let target = {
+            let session = self.session.lock().map_err(error)?;
+            if !session.writing.is_empty() || self.recovery_busy.load(Ordering::SeqCst) {
+                return Err("S1_NATIVE_BUSY".into());
+            }
+            if session.generation != generation || session.key != key {
+                return Err("S1_CURRENT_DOCUMENT_REQUIRED".into());
+            }
+            session
+                .documents
+                .get(key)
+                .filter(|document| document.generation == generation)
+                .and_then(|document| document.binding.clone())
+                .ok_or("S1_BOUND_PROJECT_REQUIRED")?
+        };
+        if maximum > MAX_BYTES {
+            return Err("S1_LIMIT".into());
+        }
+        let bytes = read_target(&target, maximum)?;
+        if !bytes.starts_with(PROJECT) {
+            return Err("S1_PROJECT_REQUIRED".into());
+        }
+        let captured = BoundProject {
+            target,
+            generation,
+            key: key.to_owned(),
+            bytes,
+        };
+        self.check_bound(&captured)?;
+        Ok(captured)
+    }
+
+    pub(crate) fn check_bound(&self, captured: &BoundProject) -> Result<(), String> {
+        let session = self.session.lock().map_err(error)?;
+        if session.generation != captured.generation || session.key != captured.key {
+            return Err("S1_CURRENT_DOCUMENT_REQUIRED".into());
+        }
+        let binding = session
+            .documents
+            .get(&captured.key)
+            .filter(|document| document.generation == captured.generation)
+            .and_then(|document| document.binding.as_ref())
+            .ok_or("S1_STALE_BINDING")?;
+        if !session.writing.is_empty()
+            || binding.path != captured.target.path
+            || binding.stamp != captured.target.stamp
+            || binding.content_digest != captured.target.content_digest
+        {
+            return Err("S1_STALE_BINDING".into());
+        }
+        captured.target.check()
+    }
+
+    pub(crate) fn sync_bound(&self, captured: &BoundProject) -> Result<(), String> {
+        self.check_bound(captured)?;
+        let file = open_regular(&captured.target.path, false)?;
+        if Some(metadata_stamp(&file, &file.metadata().map_err(error)?)?) != captured.target.stamp {
+            return Err("S1_STALE_BINDING".into());
+        }
+        file.sync_all().map_err(error)?;
+        // S1 is explicitly gated to macOS. Unlike Stage's standalone UX, the
+        // adapter never turns a failed directory sync into a durable ACK.
+        captured.target.directory.file.sync_all().map_err(error)?;
+        self.check_bound(captured)
+    }
+
+    pub(crate) fn bound_at(&self, captured: &BoundProject, path: &Path) -> Result<(), String> {
+        self.check_bound(captured)?;
+        if captured.target.path != path {
+            return Err("S1_DIFFERENT_EDITABLE_BINDING".into());
+        }
+        Ok(())
+    }
+}
 fn filename(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()

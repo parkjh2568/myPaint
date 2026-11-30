@@ -3,6 +3,7 @@
 compile_error!("Mobile uses the web application; native builds target Windows and macOS only.");
 #[cfg(target_os = "macos")]
 mod lifecycle;
+mod paint_adapter;
 mod persistence;
 use base64::Engine;
 use persistence::{
@@ -21,6 +22,141 @@ struct NativeState {
     persistence: tokio::sync::OnceCell<Arc<Persistence>>,
     allow_close: AtomicBool,
     guard_armed: AtomicBool,
+}
+struct ManagedState(OnceLock<Option<Arc<paint_adapter::Adapter>>>);
+impl ManagedState {
+    fn adapter(&self) -> Result<Arc<paint_adapter::Adapter>, String> {
+        self.0
+            .get()
+            .and_then(Option::as_ref)
+            .cloned()
+            .ok_or("S1_NOT_ENABLED".into())
+    }
+}
+
+#[tauri::command]
+fn paint_s1_status(
+    owner: Option<paint_adapter::Owner>,
+    managed: tauri::State<ManagedState>,
+) -> Result<Option<paint_adapter::Status>, String> {
+    match managed.0.get().and_then(Option::as_ref) {
+        Some(adapter) => adapter.status(owner).map(Some),
+        None => Ok(None),
+    }
+}
+#[tauri::command]
+async fn paint_s1_prepare(
+    owner: paint_adapter::Owner,
+    body: Option<String>,
+    managed: tauri::State<'_, ManagedState>,
+    state: tauri::State<'_, NativeState>,
+) -> Result<paint_adapter::Prepared, String> {
+    let adapter = managed.adapter()?;
+    let store = state.store().await?;
+    tauri::async_runtime::spawn_blocking(move || adapter.prepare_export(&store, owner, body))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn paint_s1_bytes(
+    identity: paint_adapter::Identity,
+    token: String,
+    managed: tauri::State<ManagedState>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        managed.adapter()?.candidate_bytes(&identity, &token)?,
+    ))
+}
+#[tauri::command]
+fn paint_s1_cancel(
+    identity: paint_adapter::Identity,
+    token: String,
+    managed: tauri::State<ManagedState>,
+) -> Result<(), String> {
+    managed.adapter()?.cancel(&identity, &token)
+}
+#[tauri::command]
+async fn paint_s1_publish(
+    owner: paint_adapter::Owner,
+    token: String,
+    body: String,
+    content: paint_adapter::Content,
+    managed: tauri::State<'_, ManagedState>,
+    state: tauri::State<'_, NativeState>,
+) -> Result<paint_adapter::Outcome, String> {
+    let adapter = managed.adapter()?;
+    let store = state.store().await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        adapter.publish(&store, owner, &token, &body, content)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn paint_s1_select_import(
+    owner: paint_adapter::Owner,
+    managed: tauri::State<'_, ManagedState>,
+) -> Result<Option<paint_adapter::Prepared>, String> {
+    let adapter = managed.adapter()?;
+    let Some(folder) = rfd::AsyncFileDialog::new()
+        .set_title("S1 공유 사본 폴더 선택")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    adapter.select_import(owner, folder.path()).map(Some)
+}
+#[tauri::command]
+fn paint_s1_resume_import(
+    owner: paint_adapter::Owner,
+    body: String,
+    managed: tauri::State<ManagedState>,
+) -> Result<paint_adapter::Prepared, String> {
+    managed.adapter()?.prepare_import_resume(owner, &body)
+}
+#[tauri::command]
+async fn paint_s1_import_write(
+    owner: paint_adapter::Owner,
+    token: String,
+    body: String,
+    content: paint_adapter::Content,
+    managed: tauri::State<'_, ManagedState>,
+    state: tauri::State<'_, NativeState>,
+) -> Result<OpenTarget, String> {
+    let adapter = managed.adapter()?;
+    let store = state.store().await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        adapter.import_write(&store, owner, &token, &body, content)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn paint_s1_finish_import(
+    owner: paint_adapter::Owner,
+    token: String,
+    body: String,
+    content: paint_adapter::Content,
+    managed: tauri::State<'_, ManagedState>,
+    state: tauri::State<'_, NativeState>,
+) -> Result<paint_adapter::Outcome, String> {
+    let adapter = managed.adapter()?;
+    let store = state.store().await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        adapter.finish_import(&store, owner, &token, &body, content)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn paint_s1_open(
+    managed: tauri::State<'_, ManagedState>,
+    state: tauri::State<'_, NativeState>,
+) -> Result<OpenTarget, String> {
+    let adapter = managed.adapter()?;
+    let store = state.store().await?;
+    store.register_open(&adapter.editable_path())
 }
 impl NativeState {
     async fn store(&self) -> Result<Arc<Persistence>, String> {
@@ -120,6 +256,7 @@ async fn choose_save(
     project: bool,
     save_as: bool,
     state: tauri::State<'_, NativeState>,
+    managed: tauri::State<'_, ManagedState>,
 ) -> Result<Option<SaveTarget>, String> {
     let store = state.store().await?;
     let existing = store.clone();
@@ -130,6 +267,22 @@ async fn choose_save(
     .map_err(|e| e.to_string())??
     {
         return Ok(Some(target));
+    }
+    if project
+        && !save_as
+        && let Ok(adapter) = managed.adapter()
+    {
+        adapter.status(None)?;
+        if adapter
+            .editable_path()
+            .try_exists()
+            .map_err(|e| e.to_string())?
+        {
+            return Err("S1_EXISTING_EDITABLE_OPEN_OR_RESUME_REQUIRED".into());
+        }
+        return store
+            .register_save(&adapter.editable_path(), generation, true)
+            .map(Some);
     }
     let name: String = name
         .chars()
@@ -432,7 +585,7 @@ fn main() {
         }
     }
     let mut context = tauri::generate_context!();
-    if argument_path("--persistence-root").is_some() {
+    if argument_path("--persistence-root").is_some() || argument_path("--s1-profile").is_some() {
         for window in &mut context.config_mut().app.windows {
             window.incognito = true;
             window.data_directory = None;
@@ -440,6 +593,7 @@ fn main() {
         }
     }
     tauri::Builder::default()
+        .manage(ManagedState(OnceLock::new()))
         .manage(NativeState {
             paths: OnceLock::new(),
             persistence: tokio::sync::OnceCell::new(),
@@ -449,11 +603,28 @@ fn main() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             lifecycle::install(app.handle()).map_err(std::io::Error::other)?;
-            let (root, legacy) = if let Some(root) = argument_path("--persistence-root") {
+            let adapter = if let Some(root) = argument_path("--s1-profile") {
+                if argument_path("--persistence-root").is_some() {
+                    return Err(std::io::Error::other("S1_PROFILE_OPTION_CONFLICT").into());
+                }
+                Some(
+                    paint_adapter::Adapter::open(&root, paint_adapter::SOURCE_PIN)
+                        .map_err(std::io::Error::other)?,
+                )
+            } else {
+                None
+            };
+            let (root, legacy) = if let Some(adapter) = &adapter {
+                (adapter.app_root(), adapter.legacy_root())
+            } else if let Some(root) = argument_path("--persistence-root") {
                 (root.join("app"), root.join("legacy"))
             } else {
                 (app.path().app_local_data_dir()?, legacy_path())
             };
+            app.state::<ManagedState>()
+                .0
+                .set(adapter)
+                .map_err(|_| std::io::Error::other("S1_ALREADY_INITIALIZED"))?;
             app.state::<NativeState>()
                 .paths
                 .set((root, legacy))
@@ -461,6 +632,16 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            paint_s1_status,
+            paint_s1_prepare,
+            paint_s1_bytes,
+            paint_s1_cancel,
+            paint_s1_publish,
+            paint_s1_select_import,
+            paint_s1_resume_import,
+            paint_s1_import_write,
+            paint_s1_finish_import,
+            paint_s1_open,
             activate_document,
             retire_document,
             choose_open,
