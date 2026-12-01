@@ -1,5 +1,14 @@
 # myPaint 인수인계
 
+2026-12-02 성능 changes_required 후속은 `6b1adf1eda049d65baf94adca930b7e8d195e1ad`에 반영했다.
+시험한 세 최소 inline 안이 성능 gate를 충족하지 못해 filter0 shortcut을 철회하고,
+제품 codec을 `a7a5efe8`와 byte 동일하게 복원한 **최적화 보류 상태**다.
+기존 Node80+property6(500 valid/35 invalid), literal/fault·Redo·BOM, Python43,
+TypeScript/Vite build·변경 포맷이 통과했다. 새 측정 raw9100행과 실패한 세 안을 보존했다.
+동일 source인 parent/held에도 process/module URL/VM/부하 차이가 남아, 측정 교정 전 최적화 인수는 하지 않는다.
+[이번 보류 결정·재현·독립 재검토 범위](docs/verification/png-correction-ctx_d18ca26cb41e/README.md).
+원본 merge/push는 없으며 아래7033 후보 기록·기존 evidence·old commit은 이력으로 그대로 보존한다.
+
 2026-12-02 순수 PNG filter0 후보는 별도 `paint-png-filter0-20261202` worktree의
 `e40b1034f0bdf78647ef776a705a600e405c8cce`에 동결했다(부모 `a7a5efe8`).
 filter0의 동일 byte 재기록만 생략하며, 고정 seed valid 500건/invalid 35건과 기존 codec·history·metadata

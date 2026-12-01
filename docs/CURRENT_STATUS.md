@@ -2,6 +2,26 @@
 
 이전 실행 기록은 날짜별로 보존합니다. [인수인계](../PROJECT_HANDOFF.md) · [개발 문서](README.md)
 
+## 2026-12-02 PNG 성능 changes_required 후속 — 최적화 보류
+
+수정 commit `6b1adf1eda049d65baf94adca930b7e8d195e1ad`는 거절된7033 shortcut을 철회한다.
+제품 format/document는 named a7a5 baseline과 byte 동일하고, 선택 제품 LOC1667·baseline 대비 delta0이다.
+행별 조기 continue, 전체 filter0 조기 반환, 공통 반환 세 최소 안을 실제 모듈로 측정했지만,
+마지막 안도 full-GC mixed project N3 +11.59%(5/5쌍 adverse)여서 속도 개선 후보로 채택하지 않았다.
+
+최종 baseline/rejected7033/held를 explicit GC on/off 각각 5개 별도 process 쌍,
+warmup24·batch N1/3·내부 sample7·AB/BA로 확인했다. 진단 포함 raw9100행·직접 child65개를 보존했다.
+동일 source control도 GC-off의 압축성 PNG N3 +11.47%, 높은 엔트로피 project N3 +4.18% 등
+차이를 보여 module URL/loader/VM/부하의 인과 분리가 남아 있다. 유리한 평균을 성능 pass로 선택하지 않는다.
+최적화 재개 전 고정 module URL의 동일-source calibration이 구체 후속안이다.
+
+기존 Node80개, 원래5+새 literal1 test(각 variant의 valid500/invalid35), 독립 literal4/fault9·profile,
+Python17+26, TypeScript/Vite build1회와 변경 포맷·diff가 통과했다.
+기존 dist를 보존하고 새 stage/vite-build를 사용했다. 기계 전용 prepare/check 두 스크립트는 현재 tip에서
+제거했지만 기존7033 Git blob·canonical과 새 exact 사본을 보존했다.
+[전후 비교·실패·가정·미실행](verification/png-correction-ctx_d18ca26cb41e/README.md).
+root의 같은 독립 reviewer 재검토를 기다리는 보류 상태이며 최적화 merge-ready·Native/UI·Item45/S1·전체 Goal 완료를 뜻하지 않는다.
+
 ## 2026-12-02 순수 PNG filter0 후보와 회귀 측정
 
 구현 commit `e40b1034f0bdf78647ef776a705a600e405c8cce`, 부모 `a7a5efe8`이다.

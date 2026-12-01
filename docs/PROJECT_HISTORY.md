@@ -1,5 +1,11 @@
 # 프로젝트 작업 연혁과 결정 기록
 
+## 2026-12-02 · PNG7033 성능 검토 후 최적화 보류
+
+- `6b1adf1eda049d65baf94adca930b7e8d195e1ad`에서 세 최소 inline 안의 adverse 결과를 보존하고 shortcut을 철회했다. 제품 codec은 a7a5와 byte 동일하다.
+- 마지막 행/filter·short-stream literal 회귀를 추가하고 Node80+6·valid500/invalid35·Python43·로컬 type/build/format을 확인했다. 기존 dist/evidence·old commit은 보존했다.
+- final baseline/rejected/held의 양 GC 조건과 실패 진단을 raw9100행으로 기록했다. 동일-source control의 변동과 module URL/VM/부하 미분리를 공개하고, 고정 module URL calibration 전 최적화 인수를 보류했다. [결정·한계](verification/png-correction-ctx_d18ca26cb41e/README.md)
+
 ## 2026-12-02 · 순수 PNG filter0 국소 후보
 
 - `e40b1034f0bdf78647ef776a705a600e405c8cce`에서 기존 행 복사·검증·변환을 보존하고 filter0의 identity predictor 루프만 생략했다.
