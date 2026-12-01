@@ -207,23 +207,24 @@ export function decodePng(
             if (filter > 4) throw Error('PNG 필터 오류');
             const row = raw.slice(pos, pos + rowBytes);
             pos += rowBytes;
-            for (let i = 0; i < rowBytes; i++) {
-                const a = i >= stride ? row[i - stride] : 0,
-                    b = previous[i],
-                    c = i >= stride ? previous[i - stride] : 0;
-                let predictor = 0;
-                if (filter === 1) predictor = a;
-                else if (filter === 2) predictor = b;
-                else if (filter === 3) predictor = Math.floor((a + b) / 2);
-                else if (filter === 4) {
-                    const q = a + b - c,
-                        pa = Math.abs(q - a),
-                        pb = Math.abs(q - b),
-                        pc = Math.abs(q - c);
-                    predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+            if (filter !== 0)
+                for (let i = 0; i < rowBytes; i++) {
+                    const a = i >= stride ? row[i - stride] : 0,
+                        b = previous[i],
+                        c = i >= stride ? previous[i - stride] : 0;
+                    let predictor = 0;
+                    if (filter === 1) predictor = a;
+                    else if (filter === 2) predictor = b;
+                    else if (filter === 3) predictor = Math.floor((a + b) / 2);
+                    else if (filter === 4) {
+                        const q = a + b - c,
+                            pa = Math.abs(q - a),
+                            pb = Math.abs(q - b),
+                            pc = Math.abs(q - c);
+                        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+                    }
+                    row[i] = (row[i] + predictor) & 255;
                 }
-                row[i] = (row[i] + predictor) & 255;
-            }
             if (!interlace && type === 6 && depth === 8) {
                 pixels.set(row, y * width * 4);
                 previous = row;
