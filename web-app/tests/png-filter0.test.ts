@@ -48,6 +48,39 @@ test('one filter0 RGBA8 row preserves all 256 byte values', () => {
     if (parent) assert.deepEqual(parent.decodePng(bytes), expected);
 });
 
+test('PNG final row filters and short streams preserve literal pixels and error priority', () => {
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(2);
+    header.writeUInt32BE(3, 4);
+    header[8] = 8;
+    header[9] = 6;
+    const rgba = [
+            17, 83, 201, 0, 1, 7, 9, 127, 18, 83, 200, 255, 1, 9, 7, 0, 0, 255, 0, 128, 33, 44, 55, 255,
+        ],
+        prefix = [0, ...rgba.slice(0, 8), 0, ...rgba.slice(8, 16)],
+        expected = { width: 2, height: 3, pixels: new Uint8ClampedArray(rgba) };
+    for (const [filter, last] of [
+        [0, rgba.slice(16)],
+        [1, [0, 255, 0, 128, 33, 45, 55, 127]],
+        [5, rgba.slice(16)],
+    ] as const) {
+        const raw = Buffer.from([...prefix, filter, ...last]);
+        for (const short of [false, true]) {
+            const bytes = Buffer.concat([
+                pngSignature,
+                pngChunk('IHDR', header),
+                pngChunk('IDAT', deflateSync(short ? raw.subarray(0, -1) : raw)),
+                pngChunk('IEND'),
+            ]);
+            for (const implementation of parent ? [codec, parent] : [codec]) {
+                if (short) assert.throws(() => implementation.decodePng(bytes), /PNG 해제 길이 오류/);
+                else if (filter === 5) assert.throws(() => implementation.decodePng(bytes), /PNG 필터 오류/);
+                else assert.deepEqual(implementation.decodePng(bytes), expected);
+            }
+        }
+    }
+});
+
 test('fixed-seed PNG families preserve original RGBA, geometry, full RPAINT state and ownership', () => {
     const cases: PngCase[] = [];
     let random = seed;
