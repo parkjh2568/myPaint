@@ -1,5 +1,14 @@
 # myPaint 인수인계
 
+2026-12-02 순수 PNG filter0 후보는 별도 `paint-png-filter0-20261202` worktree의
+`e40b1034f0bdf78647ef776a705a600e405c8cce`에 동결했다(부모 `a7a5efe8`).
+filter0의 동일 byte 재기록만 생략하며, 고정 seed valid 500건/invalid 35건과 기존 codec·history·metadata
+80개, 새 test 5개, Python 43개, TypeScript/Vite 로컬 build가 통과했다.
+512² 실제 encoder 프로젝트의 개선과 함께 Adam7 혼합 입력의 반복 측정 회귀도 남아 있다.
+독립 review에서 회귀 원인/수용 여부를 결정하기 전 병합 인수는 보류한다.
+[이번 근거와 재현 범위](docs/verification/png-filter0-ctx_c0b7fc0922db/README.md).
+이는 Native/GPUI/Worker/UI/atomic recovery 검수나 중단 Item45/S1 검토를 대신하지 않으며, 원본 merge/push는 없다.
+
 macOS에서 같은 5레이어 프로젝트의 문서 준비 중앙값을 517.0ms에서 133.2ms로 줄였다. 레이어 디코딩을 병렬화하고 Apple Silicon의 SHA-256 경로를 활성화했다. [단계별 열기 계측](docs/CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-읽기와-디코딩)
 
 macOS의 4,096×3,072, 5레이어 프로젝트에서 첫 캔버스 준비 중앙값을 96.1ms에서 11.6ms로, 선택 이동 첫 준비를 143.4ms에서 24.8ms로 줄였다. [첫 프레임과 PNG 미리보기 계측](docs/CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-첫-프레임)

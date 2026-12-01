@@ -1,5 +1,11 @@
 # 프로젝트 작업 연혁과 결정 기록
 
+## 2026-12-02 · 순수 PNG filter0 국소 후보
+
+- `e40b1034f0bdf78647ef776a705a600e405c8cce`에서 기존 행 복사·검증·변환을 보존하고 filter0의 identity predictor 루프만 생략했다.
+- 실제 부모/후보의 고정 seed PNG·RPAINT 차등/속성, 편집 이력·실패·저장 identity 회귀와 로컬 type/build를 확인했다. 새 dependency 설치나 원본 merge/push는 없다.
+- filter0 개선과 함께 반복 관측한 Adam7 혼합 성능 회귀를 모두 기록했다. 독립 review 전 인수는 보류하며 Native/GPUI/중단 Item45/S1 작업을 재개하지 않았다. [전체 측정·한계](verification/png-filter0-ctx_c0b7fc0922db/README.md)
+
 ## 2026-11-19 · GPUI 대용량 프로젝트 열기
 
 - 파일 읽기·SHA-256, 레이어 PNG 디코딩, 탭 등록을 분리해 측정했다. 대용량 레이어 디코딩과 원본 해시 검사를 가속했다. [macOS 전후 측정](CURRENT_STATUS.md#2026-11-19-macos-gpui-대용량-문서-읽기와-디코딩)

@@ -2,6 +2,23 @@
 
 이전 실행 기록은 날짜별로 보존합니다. [인수인계](../PROJECT_HANDOFF.md) · [개발 문서](README.md)
 
+## 2026-12-02 순수 PNG filter0 후보와 회귀 측정
+
+구현 commit `e40b1034f0bdf78647ef776a705a600e405c8cce`, 부모 `a7a5efe8`이다.
+원본 브랜치 HEAD도 `a7a5efe8`, 원본 cached origin tracking은 `d16bd1b`로 확인했고 live remote는 조회하지 않았다.
+선택한 document/format 부모 blob은 `d16bd1b`와 동일하다. 제품 변경은 filter0 predictor 루프를 생략하는 inline 조건 한 줄이다.
+
+Darwin 27 arm64, Node 24.22.1의 기존 codec·history·metadata 80개, 새 속성 test 5개(valid 500건/invalid 35건),
+Python build/stage 43개와 TypeScript/Vite build 1회가 통과했다. 새 benchmark도 별도 typecheck를 통과했다.
+40조건의 9쌍 측정에서 512² 실제 encoder 2layer 프로젝트는 압축성 19.392→9.281ms,
+높은 엔트로피 22.522→13.123ms였다. 선택 6조건을 21쌍 반복한 결과 filter0 개선은 유지됐지만,
+512² 압축성 Adam7 혼합(batch 3)은 PNG 21.993→23.177ms, project 38.178→39.771ms로 느렸다.
+raw 3520+1104행·모든 summary·seed/corpus·실패 원문을 보존하고, 독립 review 전 병합 인수는 보류한다.
+[조건·분산·증명 전제·미실행 범위](verification/png-filter0-ctx_c0b7fc0922db/README.md).
+
+전체 Node/브라우저/Native/GPUI/Worker/atomic recovery/패키징 및 배포 인수는 이번에 실행하지 않았다.
+이전 날짜의 통과를 이번 후보로 옮기지 않으며, 중단 Item45/S1·전체 Item54/56/Goal 완료를 뜻하지 않는다.
+
 ## 2026-11-19 macOS GPUI 대용량 문서 읽기와 디코딩
 
 이전과 같은 4,096×3,072, 5레이어의 풍경 `.rpaint` 파일을 macOS 27.0 arm64 릴리스 창에서 기준 `d180375`와 이번 변경으로 번갈아 열었다. 각 7회 중앙값이며 첫 화면은 GPUI 캔버스 그리기 콜백의 종료를 뜻한다.
